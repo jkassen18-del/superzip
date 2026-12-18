@@ -8,6 +8,17 @@ publish.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+zip = "9"
+sevenz-rust2 = "0.28"
+tar = "0.4"
+flate2 = "1"
+bzip2 = "0.6"
+lzma-rust2 = "0.26"
+zstd = "0.14"
+cab = "0.6"
 
 [dev-dependencies]
 serde_json = "1"
+tempfile = "3"
+lzma-rust2 = { version = "0.26", features = ["encoder"] }

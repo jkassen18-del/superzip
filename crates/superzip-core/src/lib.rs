@@ -4,6 +4,8 @@
 //! they can be unit-tested without a webview. The Tauri crate only wraps
 //! them as commands.
 
+pub mod extract;
+
 use serde::Serialize;
 
 /// Operating system family the app was built for.
