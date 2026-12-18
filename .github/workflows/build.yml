@@ -1,0 +1,59 @@
+name: Build
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    outputs:
+      build_sha256:
+        description: SHA256 of the deterministic dist/ archive, or "none" when no dist/ output exists.
+        value: ${{ jobs.build.outputs.build_sha256 }}
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      build_sha256: ${{ steps.checksum.outputs.build_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Detect Node project
+        id: detect
+        run: |
+          if [[ -f package.json ]]; then echo "node=true" >> "$GITHUB_OUTPUT"; else echo "node=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.detect.outputs.node == 'true'
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Build
+        env:
+          NODE_PROJECT: ${{ steps.detect.outputs.node }}
+          BUILD_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$NODE_PROJECT" == true ]]; then
+            npm ci
+            npm run build --if-present
+          else
+            echo "No package.json found; template mode, nothing to build."
+          fi
+      - name: Record build checksum
+        id: checksum
+        run: |
+          set -euo pipefail
+          if [[ -d dist ]]; then
+            # Deterministic archive so the deploy workflow can rebuild and compare.
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/dist.tar" dist
+            sum="$(sha256sum "$RUNNER_TEMP/dist.tar" | cut -d ' ' -f 1)"
+          else
+            sum=none
+          fi
+          echo "build_sha256=$sum" >> "$GITHUB_OUTPUT"
+          echo "Build SHA256: $sum" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,64 @@
+name: Release
+run-name: Release #${{ github.run_number }}
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+  test:
+    needs: build
+    uses: ./.github/workflows/test.yml
+  publish:
+    name: Publish release
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - name: Publish validated revision
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_SHA256: ${{ needs.build.outputs.build_sha256 }}
+          RELEASE_SERIES: ${{ vars.RELEASE_SERIES || '0.1' }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SERIES" =~ ^[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_SHA256" =~ ^([a-f0-9]{64}|none)$ ]]
+          tag="v${RELEASE_SERIES}.${GITHUB_RUN_NUMBER}"
+          notes="$(printf 'Validated revision: %s\nBuild SHA256: %s' "$GITHUB_SHA" "$BUILD_SHA256")"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Re-run of the same workflow run: verify instead of overwriting.
+            gh release view "$tag" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' | grep -qx true
+            body="$(gh release view "$tag" --json body --jq .body)"
+            grep -Fxq "Validated revision: $GITHUB_SHA" <<< "$body"
+            grep -Fxq "Build SHA256: $BUILD_SHA256" <<< "$body"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "$notes" --generate-notes
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf '## Published %s\nRevision: `%s`\n\n[Release](https://github.com/%s/releases/tag/%s)\n\nNo stored artifact. Deploy via Actions → Deploy → Run workflow; it rebuilds the exact release revision and verifies its checksum.\n' "$tag" "$GITHUB_SHA" "$GH_REPO" "$tag" >> "$GITHUB_STEP_SUMMARY"
+  staging:
+    name: Staging approval
+    needs: publish
+    if: vars.NATIVE_DEPLOYMENT_REVIEW == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      tag: ${{ needs.publish.outputs.tag }}
+      target: staging
+      native_review: true
+    # No secrets passed: deploy credentials must be environment-scoped secrets on 'staging'.

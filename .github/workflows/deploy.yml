@@ -1,0 +1,168 @@
+name: Deploy
+run-name: Deploy ${{ inputs.tag }} → ${{ inputs.target }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (vX.Y.Z)
+        required: true
+        type: string
+      target:
+        description: Target environment (only targets listed in vars.DEPLOY_TARGETS are allowed)
+        required: true
+        type: choice
+        options: [staging, pre-production, production]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      native_review:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Verify release and approval policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      revision: ${{ steps.verify.outputs.revision }}
+      build_sha256: ${{ steps.verify.outputs.build_sha256 }}
+      url: ${{ steps.verify.outputs.url }}
+    steps:
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.target }}
+          NATIVE: ${{ inputs.native_review || false }}
+          NATIVE_MODE: ${{ vars.NATIVE_DEPLOYMENT_REVIEW }}
+          ENABLED_TARGETS: ${{ vars.DEPLOY_TARGETS || 'staging' }}
+          ALLOWED_ACTOR: ${{ vars.DEPLOY_ALLOWED_ACTOR || github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          STAGING_URL: ${{ vars.STAGING_URL }}
+          PRE_PRODUCTION_URL: ${{ vars.PRE_PRODUCTION_URL }}
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          [[ "$REF" == refs/heads/main ]] || fail "Deploy must run from main (got $REF)."
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Tag must be vX.Y.Z."
+          [[ "$TARGET" =~ ^(staging|pre-production|production)$ ]] || fail "Unknown target $TARGET."
+          [[ ",${ENABLED_TARGETS// /}," == *",$TARGET,"* ]] || fail "Target $TARGET is not provisioned (vars.DEPLOY_TARGETS=$ENABLED_TARGETS)."
+          if [[ "$NATIVE" == true || "$NATIVE_MODE" == true ]]; then
+            [[ "$NATIVE_MODE" == true ]] || fail "native_review requested but vars.NATIVE_DEPLOYMENT_REVIEW is not true."
+            # Refuse to queue a job unless real required-reviewer protection exists on the environment.
+            gh api "repos/$GH_REPO/environments/$TARGET" \
+              | jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length > 0))' >/dev/null \
+              || fail "Environment $TARGET has no required reviewers."
+          else
+            # Plans without native environment reviewers: only a deliberate dispatch
+            # by the allowed actor may deploy.
+            [[ "$EVENT" == workflow_dispatch ]] || fail "Without native review, deploy must be a manual dispatch."
+            [[ "$ACTOR" == "$ALLOWED_ACTOR" && "$TRIGGERING_ACTOR" == "$ALLOWED_ACTOR" ]] || fail "Only $ALLOWED_ACTOR may deploy."
+          fi
+          revision="$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || fail "Tag $TAG must be a lightweight tag on a commit."
+          comparison="$(gh api "repos/$GH_REPO/compare/$revision...main" --jq .status)"
+          [[ "$comparison" == ahead || "$comparison" == identical ]] || fail "Tag $TAG is not on main."
+          gh release view "$TAG" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' | grep -qx true \
+            || fail "Release $TAG is a draft or prerelease."
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          grep -Fxq "Validated revision: $revision" <<< "$body" || fail "Release notes do not record revision $revision."
+          digest="$(sed -n 's/^Build SHA256: //p' <<< "$body" | head -n 1)"
+          [[ "$digest" =~ ^([a-f0-9]{64}|none)$ ]] || fail "Release notes do not record a build checksum."
+          case "$TARGET" in
+            staging) url="$STAGING_URL" ;;
+            pre-production) url="$PRE_PRODUCTION_URL" ;;
+            production) url="$PRODUCTION_URL" ;;
+          esac
+          printf 'revision=%s\nbuild_sha256=%s\nurl=%s\n' "$revision" "$digest" "$url" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy ${{ inputs.target }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ needs.verify.outputs.url }}
+    concurrency:
+      group: deploy-${{ inputs.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: hashFiles('package.json') != ''
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Rebuild and test exact release revision
+        env:
+          REVISION: ${{ needs.verify.outputs.revision }}
+          EXPECTED_SHA256: ${{ needs.verify.outputs.build_sha256 }}
+          BUILD_REVISION: ${{ needs.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          if [[ -f package.json ]]; then
+            npm ci
+            npm test
+            npm run build --if-present
+          fi
+          if [[ "$EXPECTED_SHA256" != none ]]; then
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/dist.tar" dist
+            printf '%s  %s\n' "$EXPECTED_SHA256" "$RUNNER_TEMP/dist.tar" | sha256sum --check
+          fi
+      - name: Deploy
+        env:
+          TARGET: ${{ inputs.target }}
+          TAG: ${{ inputs.tag }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          # Map the secrets your provider needs here, scoped to the environment.
+          # Prefer OIDC (add 'id-token: write' to this job) over long-lived keys.
+        run: |
+          set -euo pipefail
+          test -x scripts/deploy.sh || { echo "::error::scripts/deploy.sh is missing or not executable."; exit 1; }
+          ./scripts/deploy.sh "$TARGET" "$TAG" "$REVISION"
+      - name: Verify deployed revision
+        env:
+          URL: ${{ needs.verify.outputs.url }}
+          REVISION: ${{ needs.verify.outputs.revision }}
+          REVISION_HEADER: ${{ vars.REVISION_HEADER }}
+          TARGET: ${{ inputs.target }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$URL" ]]; then
+            echo "::warning::No URL variable set for $TARGET; skipping post-deploy verification."
+            exit 0
+          fi
+          header="${REVISION_HEADER,,}"
+          for attempt in {1..12}; do
+            if response="$(curl --fail --silent --show-error --max-time 15 --head "$URL/?revision=$REVISION" | tr -d '\r')"; then
+              if [[ -z "$header" ]] || [[ "$(awk -v h="$header:" 'tolower($1) == h {print $2}' <<< "$response")" == "$REVISION" ]]; then
+                printf '## %s deployed\n[%s](%s)\n\nTag: %s · revision: %s\n' "$TARGET" "$URL" "$URL" "$TAG" "$REVISION" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            echo "Attempt $attempt: revision not live yet."
+            sleep 10
+          done
+          echo "::error::Deployed revision verification failed for $TARGET." >&2
+          exit 1

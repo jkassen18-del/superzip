@@ -1,0 +1,61 @@
+name: Test
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Detect Node project
+        id: detect
+        run: |
+          if [[ -f package.json ]]; then echo "node=true" >> "$GITHUB_OUTPUT"; else echo "node=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.detect.outputs.node == 'true'
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Lint and test
+        env:
+          NODE_PROJECT: ${{ steps.detect.outputs.node }}
+        run: |
+          set -euo pipefail
+          if [[ "$NODE_PROJECT" == true ]]; then
+            npm ci
+            npm run lint --if-present
+            npm test
+            npm run test:integration --if-present
+          else
+            echo "No package.json found; template mode, no application tests."
+          fi
+
+  template:
+    name: Template checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check whitespace errors
+        run: git diff HEAD^ HEAD --check
+      - name: Validate agent and skill metadata
+        run: python3 scripts/validate-template.py
+      - name: Validate governance law files
+        run: python3 scripts/validate-governance-files.py
+      - name: Test shard planner
+        run: python3 -m unittest discover -s scripts/sharding -p 'test_*.py'
+      - name: Smoke-test shard planner output
+        run: python3 scripts/sharding/plan_shards.py --shards 3 --tests-json '["tests/a.py","tests/b.py","tests/c.py"]'
