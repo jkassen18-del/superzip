@@ -4,7 +4,7 @@ This is a reusable design, not a universal executable build. A template cannot s
 
 ## Recommended delivery path
 
-1. Pull request validation: install from the committed lockfile, format/lint, type-check, unit/integration tests, build, dependency review and static security checks.
+1. Pull request validation: install from the committed lockfile, format/lint, type-check, unit/integration tests, build, dependency audit and static security checks.
 2. Merge to the default branch: repeat required checks on the merge commit; build once and create an immutable artifact.
 3. Release: generate release notes and version/tag from the project's chosen versioning policy; attach checksums, SBOM and provenance where applicable.
 4. Deploy: promote the same artifact to staging, run smoke/health checks, then require a protected environment approval for production.
