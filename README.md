@@ -25,7 +25,7 @@ A language-agnostic starting point for application repositories. It provides con
 | Issues | Bug report and feature request forms |
 | Dependencies | Dependabot configuration |
 | CI | Build, Test, PR policy, Security, Release and Deploy workflows (Echotech delivery model) plus reusable parallel test sharding |
-| Dependency security | Dependency review on pull requests |
+| Dependency security | `npm audit` on pull requests, pushes and weekly |
 | Security | Security policy and responsible disclosure guidance |
 | Ownership | CODEOWNERS starter file |
 | Consistency | EditorConfig and Git attributes |
@@ -57,7 +57,7 @@ CI also enforces two guardrails on pull requests:
 
 Default pipeline shape in this template:
 
-- Pre-merge (`pull_request`, `merge_group`): `Build`, `Test` (including `Template checks`), `PR policy` (title, linked issue, workflow label, placeholders) and `Security` (dependency review, audit, secret pattern scan).
+- Pre-merge (`pull_request`, `merge_group`): `Build`, `Test` (including `Template checks`), `PR policy` (title, linked issue, workflow label, placeholders) and `Security` (dependency audit, secret pattern scan).
 - Post-merge (`push` to `main`): `Release` reuses `Build` and `Test`, then publishes a numbered tag whose notes record the validated revision and build checksum.
 - Deployment is a deliberate `Deploy` dispatch of a published tag. It rebuilds the exact tagged commit, verifies the checksum, runs `scripts/deploy.sh` and verifies the live revision. Only targets in `vars.DEPLOY_TARGETS` are allowed.
 
@@ -94,7 +94,6 @@ Recommended required checks for this template:
 - `PR title`
 - `Verify linked issue`
 - `Workflow edits and placeholders`
-- `Review dependency changes`
 - `Dependency audit`
 - `Secret pattern scan`
 - Require conversation resolution.

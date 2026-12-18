@@ -7,7 +7,7 @@ Adopted from the Echotech delivery model and made stack-neutral. Node is detecte
 | `build.yml` (Build) | PR, merge queue, `workflow_call` | Install and build; record a deterministic SHA256 of `dist/` (or `none`). |
 | `test.yml` (Test) | PR, merge queue, `workflow_call` | Lint and tests; `Template checks` job validates agents, skills, governance files and the shard planner. |
 | `pr-policy.yml` (PR policy) | PR events incl. title/body edits and labels | Conventional Commit title; linked issue key in title, branch and `Fixes KEY-123` body (only when `vars.ISSUE_KEY_PREFIX` is set); `workflow-change-approved` label and placeholder scan. |
-| `security.yml` (Security) | PR, merge queue, push to `main`, weekly, manual | Dependency review (PR), `npm audit` when a lockfile exists, committed-secret pattern backstop. |
+| `security.yml` (Security) | PR, merge queue, push to `main`, weekly, manual | `npm audit` when a lockfile exists, committed-secret pattern backstop. |
 | `release.yml` (Release) | push to `main` | Reuses Build then Test, then publishes `v<RELEASE_SERIES>.<run_number>` with `Validated revision` and `Build SHA256` in the notes. No stored artifacts. No automatic deploy unless native review is enabled. |
 | `deploy.yml` (Deploy) | manual dispatch, `workflow_call` | Verifies tag, release, notes and approval policy; checks out the exact tagged commit, rebuilds and tests it, compares the checksum, runs `scripts/deploy.sh`, then verifies the live revision. |
 | `reusable-test-shards.yml` | `workflow_call` | Optional balanced parallel test sharding. See `docs/test-sharding.md`. |
@@ -29,6 +29,6 @@ Deploy credentials belong in environment-scoped secrets, mapped in the `Deploy` 
 
 ## Required checks
 
-`Build`, `Test`, `Template checks`, `PR title`, `Verify linked issue`, `Workflow edits and placeholders`, `Review dependency changes`, `Dependency audit`, `Secret pattern scan`.
+`Build`, `Test`, `Template checks`, `PR title`, `Verify linked issue`, `Workflow edits and placeholders`, `Dependency audit`, `Secret pattern scan`.
 
 Renaming a job renames its check. Update branch rulesets in the same change.

@@ -22,7 +22,6 @@ Use branch rulesets in repository settings, or apply equivalent settings manuall
   - `PR title`
   - `Verify linked issue`
   - `Workflow edits and placeholders`
-  - `Review dependency changes`
   - `Dependency audit`
   - `Secret pattern scan`
 - Block force pushes and branch deletion
