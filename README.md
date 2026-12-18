@@ -1,3 +1,28 @@
+# superzip
+
+Extract every common archive type, compact files with Windows' built-in compression, create archives, and copy or move with verification. A Tauri v2 app for Windows (.exe) and Android (.apk). Compaction is Windows-only.
+
+## Develop
+
+Needs Rust stable and Node 22. On Linux you also need the WebKitGTK 4.1 development packages.
+
+```bash
+npm ci
+npm run dev        # run the app with the UI in ui/
+npm run lint       # cargo fmt check + JS syntax check
+npm test           # unit tests for crates/superzip-core
+cargo test --workspace   # all Rust tests, including the Tauri crate
+npm run build:app  # Windows NSIS installer in target/release/bundle/nsis/
+```
+
+Layout: `ui/` is the frontend, `src-tauri/` the app shell, and `crates/superzip-core/` holds the platform-independent logic. CI: `.github/workflows/app-build.yml` builds and size-checks the Windows installer and builds an unsigned Android APK on every PR. `.github/workflows/release.yml` signs the APK and attaches the .exe and .apk to each release on `main`.
+
+### Android signing
+
+Add these repository secrets to sign the APK with a stable key (needed so Android accepts updates): `ANDROID_KEYSTORE_BASE64` (base64 of the .jks), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and, if different from the store password, `ANDROID_KEY_PASSWORD`. Without them each release is signed with a one-off key, and users must uninstall before installing a new version.
+
+---
+
 # Universal GitHub Repository Template
 
 A language-agnostic starting point for application repositories. It provides consistent Git conventions, pull-request and issue templates, baseline GitHub Actions, Dependabot, security/documentation files, and reusable AI-agent instructions, agents and skills.

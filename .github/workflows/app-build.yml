@@ -1,0 +1,134 @@
+name: App build
+# Builds and tests the Tauri app: Windows installer (OFF-85) and Android
+# APK (OFF-91). The generic Build/Test workflows run on Linux and only test
+# the platform-independent core. The APK built here is unsigned; release.yml
+# signs it before publishing.
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    outputs:
+      installer_name:
+        description: File name of the Windows NSIS installer artifact.
+        value: ${{ jobs.windows.outputs.installer_name }}
+      apk_name:
+        description: File name of the unsigned Android APK artifact.
+        value: ${{ jobs.android.outputs.apk_name }}
+permissions:
+  contents: read
+concurrency:
+  group: app-build-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      installer_name: ${{ steps.installer.outputs.name }}
+    env:
+      # Installer size limit from the approved brief (rev 1).
+      MAX_INSTALLER_BYTES: 15728640
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Install Rust (stable, preinstalled rustup)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+      - name: Install JS dependencies
+        run: npm ci
+      - name: Lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build installer
+        run: npx tauri build --ci
+      - name: Check installer size
+        id: installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(target/release/bundle/nsis/*-setup.exe)
+          [[ ${#files[@]} -eq 1 ]] || { echo "::error::Expected one NSIS installer, found ${#files[@]}"; exit 1; }
+          f="${files[0]}"
+          size=$(stat -c %s "$f")
+          echo "Installer: $f ($size bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
+          (( size <= MAX_INSTALLER_BYTES )) || { echo "::error::Installer is $size bytes, limit $MAX_INSTALLER_BYTES"; exit 1; }
+          echo "name=$(basename "$f")" >> "$GITHUB_OUTPUT"
+          sha256sum "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: superzip-windows
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      apk_name: ${{ steps.apk.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Use preinstalled JDK 17, Android SDK and NDK
+        run: |
+          set -euo pipefail
+          # ubuntu-latest ships these; no third-party setup actions needed.
+          test -n "${JAVA_HOME_17_X64:-}" && test -d "$ANDROID_HOME" && test -d "${ANDROID_NDK_LATEST_HOME:-}"
+          {
+            echo "JAVA_HOME=$JAVA_HOME_17_X64"
+            echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME"
+          } >> "$GITHUB_ENV"
+      - name: Install Rust Android targets
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+      - name: Install JS dependencies
+        run: npm ci
+      - name: Generate Android project
+        # src-tauri/gen/android is generated per build, not committed.
+        run: npx tauri android init --ci
+      - name: Build universal APK (unsigned)
+        run: npx tauri android build --apk --ci
+      - name: Collect APK
+        id: apk
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk)
+          [[ ${#files[@]} -eq 1 ]] || { echo "::error::Expected one universal release APK, found ${#files[@]}"; exit 1; }
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          name="superzip-${version}-android-unsigned.apk"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "${files[0]}" "$RUNNER_TEMP/apk/$name"
+          echo "APK: $name ($(stat -c %s "$RUNNER_TEMP/apk/$name") bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: superzip-android
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
