@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>superzip</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- Title bar: drag region in Tauri (decorations off) -->
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="brand"><span class="logo">◆</span> superzip</div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab active" data-view="extract">Extract</button>
+      <button role="tab" class="tab" data-view="compact">Compact</button>
+      <button role="tab" class="tab" data-view="compress">Compress</button>
+      <button role="tab" class="tab" data-view="copy">Copy <span class="badge" id="copyBadge">2</span></button>
+    </nav>
+    <div class="winctl">
+      <button title="Minimise">–</button>
+      <button title="Close" class="close">×</button>
+    </div>
+  </header>
+
+  <!-- EXTRACT -->
+  <section class="view active" id="view-extract">
+    <div class="toolbar">
+      <button class="btn" id="openArchive">Open…</button>
+      <div class="path" title="Archive">
+        <span class="fmt">7Z</span>
+        <span id="archiveName">D:\Downloads\project-assets.7z</span>
+      </div>
+      <button class="btn ghost" title="Test archive integrity">Test</button>
+    </div>
+
+    <div class="list" id="extractList" aria-label="Archive contents">
+      <div class="row head">
+        <span><input type="checkbox" checked aria-label="Select all"></span>
+        <span>Name</span><span class="num">Size</span><span class="num">Packed</span><span class="num">Ratio</span>
+      </div>
+    </div>
+
+    <footer class="actionbar">
+      <label class="field grow">
+        <span>To</span>
+        <input type="text" value="D:\Projects\project-assets" spellcheck="false">
+        <button class="btn ghost sm" title="Browse">…</button>
+      </label>
+      <label class="check"><input type="checkbox" id="compactOnExtract" checked> Compact</label>
+      <select id="compactWhen" aria-label="When to compact">
+        <option>while extracting</option>
+        <option>after extracting</option>
+      </select>
+      <select class="algo" aria-label="Algorithm">
+        <option>XPRESS4K</option><option selected>XPRESS8K</option><option>XPRESS16K</option><option>LZX</option>
+      </select>
+      <button class="btn primary" id="extractBtn">Extract</button>
+    </footer>
+  </section>
+
+  <!-- COMPACT -->
+  <section class="view" id="view-compact">
+    <div class="toolbar">
+      <button class="btn">Add folder…</button>
+      <button class="btn ghost">Add files…</button>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" checked> Skip poorly compressible</label>
+    </div>
+
+    <div class="list" id="compactList">
+      <div class="row head c5">
+        <span></span><span>Path</span><span class="num">Size</span><span class="num">On disk</span><span>State</span>
+      </div>
+    </div>
+
+    <div class="savings">
+      <div class="bar"><div class="fill" id="saveFill" style="width:38%"></div></div>
+      <div class="meta"><span id="saveText">41.2 GB → 25.6 GB</span><b id="savePct">saves 15.6 GB (38%)</b></div>
+    </div>
+
+    <footer class="actionbar">
+      <select class="algo" aria-label="Algorithm">
+        <option>XPRESS4K</option><option selected>XPRESS8K</option><option>XPRESS16K</option><option>LZX</option>
+      </select>
+      <span class="spacer"></span>
+      <button class="btn ghost">Uncompact</button>
+      <button class="btn primary">Compact</button>
+    </footer>
+  </section>
+
+  <!-- COMPRESS -->
+  <section class="view" id="view-compress">
+    <div class="toolbar">
+      <button class="btn">Add…</button>
+      <span class="hint">or drop files here</span>
+    </div>
+
+    <div class="list" id="compressList">
+      <div class="row head c3"><span>Item</span><span class="num">Size</span><span></span></div>
+    </div>
+
+    <div class="opts">
+      <label class="field"><span>Format</span>
+        <select><option>7z</option><option>zip</option><option>tar.zst</option><option>tar.xz</option></select></label>
+      <label class="field"><span>Level</span>
+        <input type="range" min="0" max="9" value="5" id="level"><output id="levelOut">5</output></label>
+      <label class="field"><span>Password</span><input type="password" placeholder="optional · AES-256"></label>
+      <label class="field"><span>Split</span>
+        <select><option>none</option><option>100 MB</option><option>700 MB</option><option>4 GB</option></select></label>
+    </div>
+
+    <footer class="actionbar">
+      <label class="field grow"><span>Save as</span>
+        <input type="text" value="D:\Backups\selection.7z" spellcheck="false"></label>
+      <button class="btn primary">Compress</button>
+    </footer>
+  </section>
+
+  <!-- COPY -->
+  <section class="view" id="view-copy">
+    <div class="toolbar">
+      <button class="btn">Copy…</button>
+      <button class="btn">Move…</button>
+      <span class="spacer"></span>
+      <label class="check"><input type="checkbox" checked> Verify (xxHash)</label>
+      <label class="check"><input type="checkbox"> Compact at destination</label>
+      <select aria-label="On name clash">
+        <option>On clash: ask</option><option>overwrite older</option><option>skip</option><option>keep both</option>
+      </select>
+    </div>
+
+    <div class="jobs" id="jobs"></div>
+  </section>
+
+  <div class="status" id="status">Ready · NTFS · D:\ 212 GB free</div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
