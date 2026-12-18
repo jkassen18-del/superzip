@@ -1,0 +1,16 @@
+{
+  "name": "superzip",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Extract, compact, compress and copy. Tauri v2 app for Windows and Android.",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build:app": "tauri build",
+    "lint": "cargo fmt --all -- --check && node --check ui/app.js",
+    "test": "cargo test -p superzip-core"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

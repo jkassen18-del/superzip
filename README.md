@@ -1,3 +1,24 @@
+# superzip
+
+Extract every common archive type, compact files with Windows' built-in compression, create archives, and copy or move with verification. A Tauri v2 app for Windows (.exe) and Android (.apk). Compaction is Windows-only.
+
+## Develop
+
+Needs Rust stable and Node 22. On Linux you also need the WebKitGTK 4.1 development packages.
+
+```bash
+npm ci
+npm run dev        # run the app with the UI in ui/
+npm run lint       # cargo fmt check + JS syntax check
+npm test           # unit tests for crates/superzip-core
+cargo test --workspace   # all Rust tests, including the Tauri crate
+npm run build:app  # Windows NSIS installer in target/release/bundle/nsis/
+```
+
+Layout: `ui/` is the frontend, `src-tauri/` the app shell, and `crates/superzip-core/` holds the platform-independent logic. CI: `.github/workflows/app-build.yml` builds and size-checks the Windows installer.
+
+---
+
 # Universal GitHub Repository Template
 
 A language-agnostic starting point for application repositories. It provides consistent Git conventions, pull-request and issue templates, baseline GitHub Actions, Dependabot, security/documentation files, and reusable AI-agent instructions, agents and skills.
