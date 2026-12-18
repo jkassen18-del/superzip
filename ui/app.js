@@ -146,6 +146,11 @@ if (tauri) {
 
   tauri.core.invoke("app_info").then((info) => {
     const caps = info.capabilities;
+    if (caps.platform === "android") {
+      // Phone: full-screen layout, no desktop window buttons.
+      document.body.classList.add("mobile");
+      document.querySelector(".winctl").hidden = true;
+    }
     if (!caps.compact) {
       // Android and non-Windows: no in-place compaction.
       $('.tab[data-view="compact"]').hidden = true;

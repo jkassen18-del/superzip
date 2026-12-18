@@ -14,9 +14,13 @@ jobs:
   test:
     needs: build
     uses: ./.github/workflows/test.yml
+  app:
+    name: App installers
+    needs: test
+    uses: ./.github/workflows/app-build.yml
   publish:
     name: Publish release
-    needs: [build, test]
+    needs: [build, test, app]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -24,6 +28,46 @@ jobs:
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
     steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: superzip-*
+          path: ${{ runner.temp }}/artifacts
+          merge-multiple: true
+      - name: Sign Android APK
+        id: sign
+        env:
+          # Optional. Without them the APK is signed with a one-off key.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APK_UNSIGNED: ${{ needs.app.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/artifacts"
+          [[ "$APK_UNSIGNED" =~ ^superzip-[0-9A-Za-z.+-]+-android-unsigned\.apk$ ]]
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          signed="${APK_UNSIGNED%-unsigned.apk}.apk"
+          ks="$RUNNER_TEMP/signing.jks"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$ks"
+            alias="$ANDROID_KEY_ALIAS"; kspass="$ANDROID_KEYSTORE_PASSWORD"; keypass="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            mode=release-key
+          else
+            kspass="$(openssl rand -hex 24)"; keypass="$kspass"; alias=superzip
+            echo "::add-mask::$kspass"
+            keytool -genkeypair -keystore "$ks" -storepass "$kspass" -keypass "$keypass" -alias "$alias" \
+              -keyalg RSA -keysize 3072 -validity 365 -dname "CN=superzip one-off release key" >/dev/null 2>&1
+            mode=one-off-key
+          fi
+          "$bt/zipalign" -p -f 4 "$dir/$APK_UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          KS_PASS="$kspass" KEY_PASS="$keypass" "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$alias" \
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$dir/$signed" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify "$dir/$signed"
+          rm -f "$ks" "$RUNNER_TEMP/aligned.apk" "$dir/$APK_UNSIGNED"
+          echo "apk=$signed" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - name: Publish validated revision
         id: publish
         env:
@@ -31,12 +75,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BUILD_SHA256: ${{ needs.build.outputs.build_sha256 }}
           RELEASE_SERIES: ${{ vars.RELEASE_SERIES || '0.1' }}
+          EXE_NAME: ${{ needs.app.outputs.installer_name }}
+          APK_NAME: ${{ steps.sign.outputs.apk }}
+          SIGN_MODE: ${{ steps.sign.outputs.mode }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_SERIES" =~ ^[0-9]+\.[0-9]+$ ]]
           [[ "$BUILD_SHA256" =~ ^([a-f0-9]{64}|none)$ ]]
+          dir="$RUNNER_TEMP/artifacts"
+          exe="$dir/$EXE_NAME"; apk="$dir/$APK_NAME"
+          test -f "$exe" && test -f "$apk"
+          exe_sha="$(sha256sum "$exe" | cut -d ' ' -f 1)"
+          apk_sha="$(sha256sum "$apk" | cut -d ' ' -f 1)"
           tag="v${RELEASE_SERIES}.${GITHUB_RUN_NUMBER}"
-          notes="$(printf 'Validated revision: %s\nBuild SHA256: %s' "$GITHUB_SHA" "$BUILD_SHA256")"
+          if [[ "$SIGN_MODE" == release-key ]]; then
+            apk_note="Signed with the project release key."
+          else
+            apk_note="Signed with a one-off key because no release key is configured. Uninstall the previous version before installing; Android will refuse it as an update."
+          fi
+          notes="$(printf 'Validated revision: %s\nBuild SHA256: %s\n\nWindows installer: %s\nSHA256: %s\n\nAndroid APK: %s\nSHA256: %s\n%s' \
+            "$GITHUB_SHA" "$BUILD_SHA256" "$EXE_NAME" "$exe_sha" "$APK_NAME" "$apk_sha" "$apk_note")"
           if gh release view "$tag" >/dev/null 2>&1; then
             # Re-run of the same workflow run: verify instead of overwriting.
             gh release view "$tag" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' | grep -qx true
@@ -44,11 +102,14 @@ jobs:
             grep -Fxq "Validated revision: $GITHUB_SHA" <<< "$body"
             grep -Fxq "Build SHA256: $BUILD_SHA256" <<< "$body"
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "$notes" --generate-notes
+            gh release create "$tag" "$exe" "$apk" --target "$GITHUB_SHA" --title "$tag" --notes "$notes" --generate-notes
           fi
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$EXE_NAME"
+          gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$APK_NAME"
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-          printf '## Published %s\nRevision: `%s`\n\n[Release](https://github.com/%s/releases/tag/%s)\n\nNo stored artifact. Deploy via Actions → Deploy → Run workflow; it rebuilds the exact release revision and verifies its checksum.\n' "$tag" "$GITHUB_SHA" "$GH_REPO" "$tag" >> "$GITHUB_STEP_SUMMARY"
+          printf '## Published %s\nRevision: `%s`\n\n| File | SHA256 |\n|---|---|\n| %s | `%s` |\n| %s | `%s` |\n\nAPK signing: %s\n\n[Release](https://github.com/%s/releases/tag/%s)\n' \
+            "$tag" "$GITHUB_SHA" "$EXE_NAME" "$exe_sha" "$APK_NAME" "$apk_sha" "$SIGN_MODE" "$GH_REPO" "$tag" >> "$GITHUB_STEP_SUMMARY"
   staging:
     name: Staging approval
     needs: publish
