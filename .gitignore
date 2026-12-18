@@ -48,5 +48,5 @@ target/
 
 # Rust / Tauri
 target/
-src-tauri/gen/schemas/
+src-tauri/gen/
 node_modules/

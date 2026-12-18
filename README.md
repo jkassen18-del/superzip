@@ -15,7 +15,11 @@ cargo test --workspace   # all Rust tests, including the Tauri crate
 npm run build:app  # Windows NSIS installer in target/release/bundle/nsis/
 ```
 
-Layout: `ui/` is the frontend, `src-tauri/` the app shell, and `crates/superzip-core/` holds the platform-independent logic. CI: `.github/workflows/app-build.yml` builds and size-checks the Windows installer.
+Layout: `ui/` is the frontend, `src-tauri/` the app shell, and `crates/superzip-core/` holds the platform-independent logic. CI: `.github/workflows/app-build.yml` builds and size-checks the Windows installer and builds an unsigned Android APK on every PR. `.github/workflows/release.yml` signs the APK and attaches the .exe and .apk to each release on `main`.
+
+### Android signing
+
+Add these repository secrets to sign the APK with a stable key (needed so Android accepts updates): `ANDROID_KEYSTORE_BASE64` (base64 of the .jks), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and, if different from the store password, `ANDROID_KEY_PASSWORD`. Without them each release is signed with a one-off key, and users must uninstall before installing a new version.
 
 ---
 
