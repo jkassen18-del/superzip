@@ -16,6 +16,7 @@
   :root { --bg:#f4f5f7; --panel:#fff; --line:#dde0e5; --text:#1b1e23; --dim:#69707c; --accent:#0f9e85; --accent-ink:#fff; color-scheme: light; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; color: inherit; }
 

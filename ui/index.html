@@ -19,8 +19,8 @@
       <button role="tab" class="tab" data-view="copy">Copy <span class="badge" id="copyBadge">2</span></button>
     </nav>
     <div class="winctl">
-      <button title="Minimise">–</button>
-      <button title="Close" class="close">×</button>
+      <button title="Minimise" id="winMin">–</button>
+      <button title="Close" class="close" id="winClose">×</button>
     </div>
   </header>
 
@@ -76,7 +76,7 @@
     </div>
 
     <div class="savings">
-      <div class="bar"><div class="fill" id="saveFill" style="width:38%"></div></div>
+      <div class="bar"><div class="fill" id="saveFill" data-pct="38"></div></div>
       <div class="meta"><span id="saveText">41.2 GB → 25.6 GB</span><b id="savePct">saves 15.6 GB (38%)</b></div>
     </div>
 

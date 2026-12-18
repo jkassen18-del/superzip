@@ -1,8 +1,13 @@
-// superzip UI prototype. Mock data only: no backend calls yet.
-// Later these handlers call Tauri commands (window.__TAURI__.core.invoke).
+// superzip UI. Engines are still mocked; the app shell (Tauri) provides
+// window controls and platform capabilities when running inside the app.
+// Outside Tauri (plain browser) it runs as a static prototype.
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Widths are set through the CSSOM, not inline style attributes, so the
+// app's Content-Security-Policy can stay strict (style-src 'self').
+const applyWidths = (root = document) =>
+  root.querySelectorAll("[data-pct]").forEach((el) => (el.style.width = `${el.dataset.pct}%`));
 const fmt = (b) => {
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
@@ -92,12 +97,13 @@ const renderJobs = () => {
       <button class="btn sm ghost" data-act="cancel" data-i="${i}">Cancel</button>`;
     return `<div class="job ${j.state}">
       <div class="top"><span class="kind">${j.kind}</span><span class="title" title="${esc(j.title)}">${esc(j.title)}</span>${btn}</div>
-      <div class="bar"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div>
+      <div class="bar"><div class="fill" data-pct="${pct.toFixed(1)}"></div></div>
       <div class="sub"><span>${fmt(j.done)} / ${fmt(j.total)} · ${j.files} files${j.verified ? " · verified" : ""}</span>
         <span>${j.state === "running" ? fmt(j.speed) + "/s · " : ""}${eta}</span></div>
     </div>`;
   }).join("");
   $("#copyBadge").textContent = jobs.filter((j) => j.state !== "done").length || "";
+  applyWidths($("#jobs"));
 };
 $("#jobs").addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -128,3 +134,30 @@ $("#extractBtn").addEventListener("click", () => {
   $('.tab[data-view="copy"]').click();
   $("#status").textContent = "Extracting project-assets.7z…";
 });
+
+applyWidths();
+
+// App shell integration (Tauri v2, withGlobalTauri).
+const tauri = window.__TAURI__;
+if (tauri) {
+  const win = tauri.window.getCurrentWindow();
+  $("#winMin").addEventListener("click", () => win.minimize());
+  $("#winClose").addEventListener("click", () => win.close());
+
+  tauri.core.invoke("app_info").then((info) => {
+    const caps = info.capabilities;
+    if (!caps.compact) {
+      // Android and non-Windows: no in-place compaction.
+      $('.tab[data-view="compact"]').hidden = true;
+      $("#compactOnExtract").checked = false;
+      $("#compactOnExtract").closest("label").hidden = true;
+      document.querySelectorAll("#view-extract .actionbar select").forEach((el) => (el.hidden = true));
+      document.querySelectorAll("#view-copy .toolbar .check")[1]?.setAttribute("hidden", "");
+      syncCompact();
+    }
+    $("#status").textContent = `Ready · ${info.name} ${info.version} · ${caps.platform}`;
+  }).catch((e) => ($("#status").textContent = `Backend error: ${e}`));
+} else {
+  // Plain browser preview: window buttons do nothing.
+  document.querySelector(".winctl").hidden = true;
+}

@@ -1,0 +1,20 @@
+[package]
+name = "superzip"
+description = "Extract, compact, compress and copy."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# staticlib/cdylib are required for the Android build.
+name = "superzip_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+superzip-core = { path = "../crates/superzip-core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }

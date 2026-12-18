@@ -45,3 +45,8 @@ target/
 # Local tool state
 .terraform/
 .terragrunt-cache/
+
+# Rust / Tauri
+target/
+src-tauri/gen/schemas/
+node_modules/

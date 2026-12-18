@@ -1,0 +1,74 @@
+name: App build
+# Builds and tests the Tauri app on Windows (OFF-85).
+# The generic Build/Test workflows run on Linux and only test the
+# platform-independent core; this workflow proves the Windows installer.
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    outputs:
+      installer_name:
+        description: File name of the Windows NSIS installer artifact.
+        value: ${{ jobs.windows.outputs.installer_name }}
+permissions:
+  contents: read
+concurrency:
+  group: app-build-${{ github.event.pull_request.number || github.sha }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      installer_name: ${{ steps.installer.outputs.name }}
+    env:
+      # Installer size limit from the approved brief (rev 1).
+      MAX_INSTALLER_BYTES: 15728640
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+          cache: npm
+      - name: Install Rust (stable, preinstalled rustup)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+      - name: Install JS dependencies
+        run: npm ci
+      - name: Lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run lint
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build installer
+        run: npx tauri build --ci
+      - name: Check installer size
+        id: installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(target/release/bundle/nsis/*-setup.exe)
+          [[ ${#files[@]} -eq 1 ]] || { echo "::error::Expected one NSIS installer, found ${#files[@]}"; exit 1; }
+          f="${files[0]}"
+          size=$(stat -c %s "$f")
+          echo "Installer: $f ($size bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
+          (( size <= MAX_INSTALLER_BYTES )) || { echo "::error::Installer is $size bytes, limit $MAX_INSTALLER_BYTES"; exit 1; }
+          echo "name=$(basename "$f")" >> "$GITHUB_OUTPUT"
+          sha256sum "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: superzip-windows
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
